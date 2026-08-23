@@ -52,6 +52,7 @@ class CollectionPage(QWidget):
         self._current_file: Path | None = None
         self._tiers: list[dict[str, Collectible]] = []  # 每个 tier 的 {id: Collectible}
         self._current_tier = 0
+        self._warned_tiers: set[int] = set()  # 已提示过“无游玩记录”的难度
 
         self._build_ui()
         self._load()
@@ -68,6 +69,9 @@ class CollectionPage(QWidget):
         sub = QLabel("编辑 global.json 的 collectibles_by_tier — 每职业/道具的难度星级解锁记录")
         sub.setObjectName("subtitle")
         layout.addWidget(sub)
+        warn = QLabel("⚠ 强烈建议修改前先备份存档！")
+        warn.setObjectName("warning")
+        layout.addWidget(warn)
 
         # ---- 顶部控制栏 ----
         controls = QHBoxLayout()
@@ -196,6 +200,14 @@ class CollectionPage(QWidget):
         data = self.tier_combo.itemData(index)
         self._current_tier = data if data is not None else 0
         self._populate_table()
+        # 该难度若没有游玩记录，游戏不会认可其图鉴修改，提示一次（每个难度仅提示一次）
+        if data is not None and data in _TIER_NAMES and not self._has_play_record(data) and data not in self._warned_tiers:
+            self._warned_tiers.add(data)
+            QMessageBox.information(
+                self, "需要游玩记录",
+                f"当前难度「{_TIER_NAMES[data]}」还没有游玩记录，游戏不会认可对该难度图鉴数据的修改。\n"
+                "建议先在游戏中完成一把该难度的对局，再回来修改。",
+            )
 
     def _current_collectibles(self) -> dict[str, Collectible]:
         if self._current_tier < len(self._tiers):
@@ -219,6 +231,8 @@ class CollectionPage(QWidget):
         self.table.setRowCount(0)
         self.table.setSortingEnabled(False)
         for cid, c, is_new in items:
+            if cid == "basic":
+                continue  # 隐藏普通兄弟（basic）
             if search and search not in cid.lower() and search not in config.collectible_display(cid).lower():
                 continue
             if not self._match_filter(c, filt):
@@ -278,6 +292,8 @@ class CollectionPage(QWidget):
         """
         coll = self._current_collectibles()
         for cid in translations.COLLECTIBLE_ALL_IDS:
+            if cid == "basic":
+                continue  # 隐藏普通兄弟（basic）
             c = coll.get(cid)
             if c is None:
                 c = Collectible(cid, {"id": cid})
@@ -300,6 +316,14 @@ class CollectionPage(QWidget):
         if src >= len(self._tiers) or dst >= len(self._tiers):
             QMessageBox.warning(self, "同步失败", "难度索引超出范围")
             return
+        # 目标难度需要至少一把该难度的游玩记录，游戏才会认可其图鉴数据
+        if not self._has_play_record(dst):
+            QMessageBox.information(
+                self, "需要游玩记录",
+                f"要应用 / 修改难度「{_TIER_NAMES.get(dst, dst)}」的数据，需要至少实际完成过一把该难度的游戏。\n"
+                "请先在游戏中完成一把该难度的对局，再回来同步。",
+            )
+            return
         src_dict = self._tiers[src]
         if not src_dict:
             QMessageBox.warning(self, "同步失败", f"数据源难度 {_TIER_NAMES.get(src, src)} 没有解锁数据")
@@ -312,6 +336,19 @@ class CollectionPage(QWidget):
         self.status_label.setText(
             f"已把 {_TIER_NAMES.get(src, src)} 的解锁数据同步到 {_TIER_NAMES.get(dst, dst)}（共 {len(dst_dict)} 项）"
         )
+
+    # ------------------------------------------------------------------
+    def _has_play_record(self, dst: int) -> bool:
+        """目标难度是否已有游玩记录（best_runs 中存在对应 rank 的记录）。
+
+        游戏只认可你实际完成过该难度一把后，该难度图鉴数据才会生效。
+        """
+        br = self._data.get("best_runs")
+        if isinstance(br, dict):
+            for r in br.values():
+                if isinstance(r, dict) and r.get("rank") == float(dst):
+                    return True
+        return False
 
     # ------------------------------------------------------------------
     def _collect_edits(self) -> None:

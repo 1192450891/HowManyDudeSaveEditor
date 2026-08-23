@@ -1,7 +1,7 @@
 """第一期：进行中对局编辑页（save_data.json）。
 
 界面结构：
-- 基本信息区：current_run_id / week / 计分板（food_consumed 含义未知，暂不编辑）
+- 基本信息区：current_run_id / week / 金币 / 计分板（food_consumed 含义未知，暂不编辑）
 - Dudes 表格：ID(只读) / 职业下拉 / 血量(%) / 昏迷回合
 - 底部：恢复备份 / 保存修改
 """
@@ -100,7 +100,6 @@ class RunPage(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.NoFrame)
         content = QWidget()
-
         layout = QVBoxLayout(content)
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(10)
@@ -112,6 +111,9 @@ class RunPage(QWidget):
         sub = QLabel("编辑 save_data.json")
         sub.setObjectName("subtitle")
         layout.addWidget(sub)
+        warn = QLabel("⚠ 强烈建议修改前先备份存档！")
+        warn.setObjectName("warning")
+        layout.addWidget(warn)
 
         # ---- 基本信息区 ----
         info_box = QGroupBox("基本信息")
@@ -124,6 +126,10 @@ class RunPage(QWidget):
         self.week_spin = ArrowSpinBox()
         self.week_spin.setRange(0, 10_000)
         info_form.addRow("回合数:", self.week_spin)
+
+        self.cash_spin = ArrowSpinBox()
+        self.cash_spin.setRange(0, 999_999_999)
+        info_form.addRow("金币:", self.cash_spin)
 
         # food_consumed：含义未知（推测与"喂食"相关），暂不提供编辑，
         # 保存时原样保留，避免误改破坏存档。
@@ -174,15 +180,16 @@ class RunPage(QWidget):
         header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
         food_layout.addWidget(self.food_table)
 
-        food_btns = QHBoxLayout()
-        self.btn_add_food = QPushButton("添加喂食")
-        self.btn_del_food = QPushButton("删除所选")
-        self.btn_add_food.clicked.connect(self._add_food)
-        self.btn_del_food.clicked.connect(self._del_food)
-        food_btns.addWidget(self.btn_add_food)
-        food_btns.addWidget(self.btn_del_food)
-        food_btns.addStretch(1)
-        food_layout.addLayout(food_btns)
+        # 添加喂食 / 删除所选：目前有 bug，暂注释禁用（方法 _add_food / _del_food 保留未使用）
+        # food_btns = QHBoxLayout()
+        # self.btn_add_food = QPushButton("添加喂食")
+        # self.btn_del_food = QPushButton("删除所选")
+        # self.btn_add_food.clicked.connect(self._add_food)
+        # self.btn_del_food.clicked.connect(self._del_food)
+        # food_btns.addWidget(self.btn_add_food)
+        # food_btns.addWidget(self.btn_del_food)
+        # food_btns.addStretch(1)
+        # food_layout.addLayout(food_btns)
 
         layout.addWidget(food_box)
 
@@ -230,7 +237,17 @@ class RunPage(QWidget):
         layout.addWidget(self.status_label)
 
         scroll.setWidget(content)
+        self._scroll = scroll
         outer.addWidget(scroll)
+
+        # 无进行中的对局数据（回合数 <= 1）时的空态提示
+        self.empty_label = QLabel(
+            "当前没有进行中的对局数据\n"
+        )
+        self.empty_label.setObjectName("empty")
+        self.empty_label.setAlignment(Qt.AlignCenter)
+        self.empty_label.hide()
+        outer.addWidget(self.empty_label)
 
     # ------------------------------------------------------------------
     # 数据加载
@@ -249,11 +266,22 @@ class RunPage(QWidget):
             return
 
         self._dudes = iter_dudes(self._data)
+        week = self._data.get("week", 0)
+        try:
+            week = float(week)
+        except (TypeError, ValueError):
+            week = 0.0
+        self._set_content_visible(week > 1)
         self._populate_info()
         self._populate_table()
         self._populate_consumables()
         self._populate_food()
         self.status_label.setText("")
+
+    def _set_content_visible(self, visible: bool) -> None:
+        """有进行中的对局数据（回合数 > 1）时显示编辑界面，否则显示空态提示。"""
+        self._scroll.setVisible(visible)
+        self.empty_label.setVisible(not visible)
 
     def _populate_info(self) -> None:
         assert self._data is not None
@@ -263,6 +291,10 @@ class RunPage(QWidget):
             self.week_spin.setValue(int(week))
         except (TypeError, ValueError):
             self.week_spin.setValue(0)
+        try:
+            self.cash_spin.setValue(int(float(self._data.get("cash", 0))))
+        except (TypeError, ValueError):
+            self.cash_spin.setValue(0)
         # food_consumed 含义未知，不编辑（原样保留）
         # self.food_consumed_check.setChecked(bool(self._data.get("food_consumed", False)))
 
@@ -459,9 +491,13 @@ class RunPage(QWidget):
             food_combo.setCurrentIndex(fidx if fidx >= 0 else 0)
             self.food_table.setCellWidget(row, 1, food_combo)
 
-            stat_item = QTableWidgetItem(str(raw.get("secondary_stat", "")))
-            stat_item.setFlags(stat_item.flags() & ~Qt.ItemIsEditable)
-            self.food_table.setItem(row, 2, stat_item)
+            stat_combo = _WheelSafeComboBox()
+            for sid in translations.STAT_IDS:
+                stat_combo.addItem(translations.stat_display(sid), sid)
+            cur_stat = str(raw.get("secondary_stat", ""))
+            sidx = stat_combo.findData(cur_stat)
+            stat_combo.setCurrentIndex(sidx if sidx >= 0 else 0)
+            self.food_table.setCellWidget(row, 2, stat_combo)
 
     def _add_food(self) -> None:
         # 每种兄弟只能有一条喂食记录：新行默认选一个未占用的兄弟类型
@@ -489,9 +525,11 @@ class RunPage(QWidget):
         for opt in translations.FOOD_IDS:
             food_combo.addItem(translations.food_display(opt), opt)
         self.food_table.setCellWidget(row, 1, food_combo)
-        stat_item = QTableWidgetItem("")
-        stat_item.setFlags(stat_item.flags() & ~Qt.ItemIsEditable)
-        self.food_table.setItem(row, 2, stat_item)
+        stat_combo = _WheelSafeComboBox()
+        for sid in translations.STAT_IDS:
+            stat_combo.addItem(translations.stat_display(sid), sid)
+        stat_combo.setCurrentIndex(stat_combo.findData("attack_speed"))  # 默认非空，避免存档不被识别
+        self.food_table.setCellWidget(row, 2, stat_combo)
 
     def _del_food(self) -> None:
         row = self.food_table.currentRow()
@@ -520,7 +558,7 @@ class RunPage(QWidget):
         for row in range(self.food_table.rowCount()):
             dude_combo = self.food_table.cellWidget(row, 0)
             food_combo = self.food_table.cellWidget(row, 1)
-            stat_item = self.food_table.item(row, 2)
+            stat_combo = self.food_table.cellWidget(row, 2)
             if not isinstance(dude_combo, QComboBox) or not isinstance(food_combo, QComboBox):
                 continue
             dude_type = dude_combo.currentData()
@@ -547,7 +585,7 @@ class RunPage(QWidget):
                     n += 1
                 new_id = f"ctm{n}"
                 n += 1
-            secondary = stat_item.text() if stat_item else ""
+            secondary = stat_combo.currentData() if isinstance(stat_combo, QComboBox) else ""
             if not secondary and raw is not None:
                 secondary = str(raw.get("secondary_stat", ""))
             result[new_id] = {
@@ -645,6 +683,7 @@ class RunPage(QWidget):
         # week
         assert self._data is not None
         self._data["week"] = float(self.week_spin.value())
+        self._data["cash"] = float(self.cash_spin.value())
         # food_consumed 含义未知，不做修改（原样保留存档值）
         # self._data["food_consumed"] = self.food_consumed_check.isChecked()
         self._collect_consumables()

@@ -176,6 +176,16 @@ QLabel#title {
 QLabel#subtitle {
     color: #8a8a9a;
 }
+QLabel#warning {
+    color: #ff5252;
+    font-weight: bold;
+    font-size: 14px;
+}
+QLabel#empty {
+    font-size: 16px;
+    color: #8a8a9a;
+    padding: 40px;
+}
 QStatusBar {
     background: #2a2a3a;
     color: #b0b0c0;

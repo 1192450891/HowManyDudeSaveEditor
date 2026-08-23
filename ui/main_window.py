@@ -54,6 +54,11 @@ class MainWindow(QMainWindow):
         self.btn_select_dir.clicked.connect(self._select_save_dir)
         self.statusBar().addPermanentWidget(self.btn_select_dir)
 
+        self.btn_reload = QPushButton("重新加载存档数据")
+        self.btn_reload.setToolTip("从磁盘重新读取存档（未保存的修改将丢失）")
+        self.btn_reload.clicked.connect(self._reload_save_data)
+        self.statusBar().addPermanentWidget(self.btn_reload)
+
         self.lang_btn = QPushButton("English")
         self.lang_btn.setToolTip("一键切换中英文显示")
         self.lang_btn.clicked.connect(self._toggle_language)
@@ -67,6 +72,20 @@ class MainWindow(QMainWindow):
             os.startfile(str(config.SAVE_DIR))
         except OSError as e:
             QMessageBox.warning(self, "无法打开", f"打开目录失败：{e}")
+
+    def _reload_save_data(self) -> None:
+        """从磁盘重新加载三个页面的存档数据（未保存的修改会丢失）。"""
+        ret = QMessageBox.question(
+            self, "重新加载存档",
+            "将重新从磁盘加载存档数据，当前未保存的修改会丢失。确定继续？",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        )
+        if ret != QMessageBox.Yes:
+            return
+        self.run_page.reload()
+        self.collection_page.reload()
+        self.achievement_page.reload()
+        self.statusBar().showMessage("已重新加载存档数据")
 
     def _select_save_dir(self) -> None:
         """手动选择存档目录并重新加载三个页面。"""

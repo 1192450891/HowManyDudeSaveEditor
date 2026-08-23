@@ -52,6 +52,9 @@ class AchievementPage(QWidget):
         sub = QLabel("编辑 global.json 的 achievement_progress")
         sub.setObjectName("subtitle")
         layout.addWidget(sub)
+        warn = QLabel("⚠ 强烈建议修改前先备份存档！")
+        warn.setObjectName("warning")
+        layout.addWidget(warn)
 
         # 搜索
         search_row = QHBoxLayout()
