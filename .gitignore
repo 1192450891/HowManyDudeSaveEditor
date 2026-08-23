@@ -1,0 +1,28 @@
+# ============ Python ============
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+ENV/
+env/
+.pytest_cache/
+
+# ============ PyInstaller 打包产物 ============
+# exe 等分发物不纳入源码仓库；.spec 保留（便于复用打包配置，见 build.bat）
+dist/
+build/
+
+# ============ 编辑器 / 系统文件 ============
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ============ 项目临时 / 调试文件 ============
+# 调试与打包过程中产生的日志、进程/产物检查文件（_ 开头）
+_tmp*
+_*.txt
